@@ -165,19 +165,15 @@ class ReversibleQuantizer:
         scales = np.where(scales < 1e-8, 1e-8, scales)  # 防除零
         q = np.round(tc / scales[:, None]).astype(np.int32)
         q = np.clip(q, -8, 7)
-        # nibble 打包: (v0+8) | ((v1+8)<<4), 两个 int4 塞 1 字节
+        # nibble 打包: (v0+8) | ((v1+8)<<4)，两个 int4 塞 1 字节
+        # 奇数长度先补一个 0，避免下标切片长度不匹配
         q_flat = q.reshape(-1)
-        n_pairs = (q_flat.shape[0] + 1) // 2
-        q4 = np.zeros(n_pairs, dtype=np.uint8)
-        q4[0::1] = (q_flat[0::2] + 8).astype(np.uint8)
-        if q_flat.shape[0] % 2 == 1:
-            # 奇数: 最后补一个 0
-            q4 = np.zeros(n_pairs, dtype=np.uint8)
-            q4[:len(q_flat)//2] = ((q_flat[0::2][:len(q_flat)//2] + 8)
-                                   | ((q_flat[1::2][:len(q_flat)//2] + 8) << 4)).astype(np.uint8)
-            q4[-1] = (q_flat[-1] + 8).astype(np.uint8)
-        else:
-            q4 = ((q_flat[0::2] + 8) | ((q_flat[1::2] + 8) << 4)).astype(np.uint8)
+        if q_flat.size % 2:
+            q_flat = np.concatenate([q_flat, np.zeros(1, dtype=q_flat.dtype)])
+        n_pairs = q_flat.size // 2
+        lo = (q_flat[0::2] + 8).astype(np.uint8)
+        hi = (q_flat[1::2] + 8).astype(np.uint8)
+        q4 = (lo | (hi << 4)).astype(np.uint8)
         size = int(n_pairs) + int(n_ch * 4)  # q4 字节 + scales 字节
         return q4, scales.astype(np.float32), size
 
@@ -186,20 +182,13 @@ class ReversibleQuantizer:
         """
         解包: q4 nibbles → float32 (检索/路由用)
         """
-        vals = np.empty(d, dtype=np.float32)
         n_pairs = q4.shape[0]
         lo = (q4 & 0x0F).astype(np.int32) - 8
         hi = ((q4 >> 4) & 0x0F).astype(np.int32) - 8
+        vals = np.empty(n_pairs * 2, dtype=np.float32)
         vals[0::2] = lo
-        if d % 2 == 1:
-            vals[1::2][:len(hi)] = hi
-        else:
-            vals[1::2] = hi
-        # per-channel scale 反缩放
-        n_ch = scales.shape[0]
-        ch = d // n_ch
-        vals = vals.reshape(n_ch, ch) * scales[:, None]
-        return vals.reshape(-1)
+        vals[1::2] = hi
+        return vals[:d]
 
     @staticmethod
     def quantize(latent: np.ndarray, quant_bits: int, n_ch: int = 32,
