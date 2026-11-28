@@ -2,7 +2,8 @@
 import os, sys
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
 from agentframe.core.quad import ReversibleQuantizer as Q
 
 
@@ -15,7 +16,7 @@ def run():
         assert y.size == d, f"d={d} 解包长度 {y.size} 与期望不符"
         err = float(np.abs(y - x.reshape(-1)).max())
         step = float(np.abs(x).max()) / 7.0
-        assert err <= step * 1.6 + 1e-3, f"d={d} 误差 {err:.3f} 超出量化步长 {step:.3f}"
+        assert err <= step * 1.5 + 1e-3, f"d={d} 误差 {err:.3f} 超出量化步长 {step:.3f}"
         print(f"  d={d:<4} n_ch={n_ch:<3} q4={q4.size:<4} max_err={err:.3f} step={step:.3f}")
     print("QUANT TEST PASSED")
 

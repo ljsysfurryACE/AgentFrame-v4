@@ -188,7 +188,12 @@ class ReversibleQuantizer:
         vals = np.empty(n_pairs * 2, dtype=np.float32)
         vals[0::2] = lo
         vals[1::2] = hi
-        return vals[:d]
+        vals = vals[:d]
+        n_ch = int(scales.shape[0])
+        if n_ch > 0 and d % n_ch == 0:
+            ch = d // n_ch
+            return (vals.reshape(n_ch, ch) * scales[:, None]).reshape(-1)
+        return vals
 
     @staticmethod
     def quantize(latent: np.ndarray, quant_bits: int, n_ch: int = 32,
